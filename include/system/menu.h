@@ -7,6 +7,8 @@ enum class AppMode {
     SKETCH,
     RAINBOW,
     SETTINGS,
+    MEMES,
+    JBZD,
 };
 
 

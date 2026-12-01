@@ -8,6 +8,7 @@
 #include "apps/sketch/sketch.h"
 #include "apps/rainbow/rainbow.h"
 #include "apps/settings/settings.h"
+#include "apps/memes/memes.h"
 
 void setup() {
     Serial0.begin(115200);
@@ -33,6 +34,8 @@ void loop() {
         case AppMode::SKETCH: apps::sketch::run(); break;
         case AppMode::RAINBOW: apps::rainbow::run(); break;
         case AppMode::SETTINGS: apps::settings::run(); break;
+        case AppMode::MEMES: apps::memes::run(); break;
+        case AppMode::JBZD: apps::memes::runJbzd(); break;
         default: break;
     }
 }
