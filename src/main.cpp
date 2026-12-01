@@ -4,8 +4,10 @@
 #include "system/userconfig.h"
 #include "system/touch.h"
 #include "system/menu.h"
+#include "system/wifi.h"
 #include "apps/sketch/sketch.h"
 #include "apps/rainbow/rainbow.h"
+#include "apps/settings/settings.h"
 
 void setup() {
     Serial0.begin(115200);
@@ -21,6 +23,7 @@ void setup() {
     sys::userconfig::init();
     sys::display::init();
     sys::touch::init();
+    sys::wifi::beginSavedConnection();
 }
 
 void loop() {
@@ -29,6 +32,7 @@ void loop() {
     switch (selectedMode) {
         case AppMode::SKETCH: apps::sketch::run(); break;
         case AppMode::RAINBOW: apps::rainbow::run(); break;
+        case AppMode::SETTINGS: apps::settings::run(); break;
         default: break;
     }
 }
