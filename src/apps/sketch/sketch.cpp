@@ -107,8 +107,15 @@ void clearCanvas(uint16_t *fb) {
 }
 
 void saveCanvas(uint16_t *fb) {
-    if (!sys::fs::is_mounted) return;
-    sys::fs::writeWholeFile(sketch_file, fb, frame_bytes);
+    if (!sys::fs::is_mounted) {
+        Serial0.println("[error] Cannot save sketch: storage is not mounted");
+        return;
+    }
+    if (!sys::fs::writeWholeFile(sketch_file, fb, frame_bytes)) {
+        Serial0.println("[error] Could not save sketch to LittleFS");
+        return;
+    }
+    Serial0.println("[sketch] Saved drawing to LittleFS");
 }
 
 void loadCanvas(uint16_t *fb) {
