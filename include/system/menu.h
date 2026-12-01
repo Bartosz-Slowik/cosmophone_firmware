@@ -9,6 +9,7 @@ enum class AppMode {
     SETTINGS,
     MEMES,
     JBZD,
+    MESHTASTIC,
 };
 
 

@@ -9,6 +9,7 @@
 #include "apps/rainbow/rainbow.h"
 #include "apps/settings/settings.h"
 #include "apps/memes/memes.h"
+#include "apps/meshtastic/meshtastic.h"
 
 void setup() {
     Serial0.begin(115200);
@@ -36,6 +37,7 @@ void loop() {
         case AppMode::SETTINGS: apps::settings::run(); break;
         case AppMode::MEMES: apps::memes::run(); break;
         case AppMode::JBZD: apps::memes::runJbzd(); break;
+        case AppMode::MESHTASTIC: apps::meshtastic::run(); break;
         default: break;
     }
 }
