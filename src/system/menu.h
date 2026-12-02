@@ -8,6 +8,7 @@ enum class AppMode {
     RAINBOW,
     GAMEBOY,
     MEMES,
+    TELEGRAM,
     SETTINGS,
 };
 
