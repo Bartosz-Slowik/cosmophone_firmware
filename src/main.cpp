@@ -11,6 +11,7 @@
 #include "apps/gameboy/gameboy.h"
 #include "apps/memes/memes.h"
 #include "apps/telegram/telegram.h"
+#include "apps/meshtastic/meshtastic.h"
 #include "apps/settings/settings.h"
 
 void setup() {
@@ -40,6 +41,7 @@ void loop() {
         case AppMode::GAMEBOY: apps::gameboy::run(); break;
         case AppMode::MEMES: apps::memes::run(); break;
         case AppMode::TELEGRAM: apps::telegram::run(); break;
+        case AppMode::MESHTASTIC: apps::meshtastic::run(); break;
         case AppMode::SETTINGS: apps::settings::run(); break;
         default: break;
     }

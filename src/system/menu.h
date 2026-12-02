@@ -9,6 +9,7 @@ enum class AppMode {
     GAMEBOY,
     MEMES,
     TELEGRAM,
+    MESHTASTIC,
     SETTINGS,
 };
 

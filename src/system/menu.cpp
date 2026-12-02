@@ -37,6 +37,7 @@ static const MenuItem ITEMS[] = {
     { "GAME BOY",    "GB / GBC games from SD",   0x07E0, AppMode::GAMEBOY   },
     { "MEMES",       "r/ProgrammerHumor + JBZD", 0xFFE0, AppMode::MEMES     },
     { "TELEGRAM",    "Chat through your bot",    0x249F, AppMode::TELEGRAM  },
+    { "MESHTASTIC",  "LoRa mesh text chat",      0xFC00, AppMode::MESHTASTIC},
 };
 constexpr int N_ITEMS = sizeof(ITEMS) / sizeof(ITEMS[0]);
 
