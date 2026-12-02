@@ -11,8 +11,7 @@ void init();
 void drawBackButton(uint16_t bg = 0x2145, uint16_t border = 0x07FF, uint16_t textColor = 0xFFFF);
 bool backButtonTapped(int tx, int ty);
 
-// Returns the visible display framebuffer for direct pixel writes.
-// After writing, call flushDirect() to make the DMA see updated data.
+// Acquires a framebuffer for drawing; call flushDirect() to present direct writes.
 uint16_t *getDirectFramebuffer();
 uint16_t *getBufferedFramebuffer();
 

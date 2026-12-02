@@ -1,5 +1,5 @@
 #include "system/display.h"
-#include "gfx.hpp"
+#include "system/experiments/new_display/gfx.hpp"
 #include <esp_lcd_panel_rgb.h>
 #include <esp_lcd_panel_io.h>
 #include <esp_lcd_panel_vendor.h>

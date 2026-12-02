@@ -1,6 +1,6 @@
-#include "menu.h"
-#include "display.h"
-#include "touch.h"
+#include "system/menu.h"
+#include "system/display.h"
+#include "system/touch.h"
 #include <cmath>
 
 namespace sys {

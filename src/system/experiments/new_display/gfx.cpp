@@ -1,4 +1,4 @@
-#include "gfx.hpp"
+#include "system/experiments/new_display/gfx.hpp"
 #include "system/globals.h"
 #include <esp_err.h>
 #include <esp_lcd_panel_rgb.h>
