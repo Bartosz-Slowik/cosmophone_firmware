@@ -23,11 +23,13 @@ bool IRAM_ATTR onBounceEmpty(esp_lcd_panel_handle_t, void *buf, int pos_px, int 
 
 }  // namespace
 
-void beginDirect(LineFiller fill, void *ctx) {
+bool beginDirect(LineFiller fill, void *ctx) {
     source = {fill, ctx};
     esp_lcd_rgb_panel_event_callbacks_t callbacks = {};
     callbacks.on_bounce_empty = onBounceEmpty;
-    detail::recreatePanel(true, &callbacks, &source);
+    if (detail::recreatePanel(true, &callbacks, &source)) return true;
+    source = {nullptr, nullptr};
+    return false;
 }
 
 void endDirect() {

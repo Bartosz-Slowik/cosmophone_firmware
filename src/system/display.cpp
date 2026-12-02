@@ -1,6 +1,7 @@
 #include "system/display.h"
 #include "system/display_internal.h"
 #include <Arduino.h>
+#include <esp_heap_caps.h>
 #include <esp_lcd_panel_rgb.h>
 #include <esp_lcd_panel_ops.h>
 #include <esp_err.h>
@@ -215,7 +216,19 @@ void panelJobTask(void *arg) {
         }
     };
 
-    ESP_ERROR_CHECK(esp_lcd_new_rgb_panel(&panelConfig, &job->handle));
+    const esp_err_t err = esp_lcd_new_rgb_panel(&panelConfig, &job->handle);
+    if (err != ESP_OK) {
+        // Without the framebuffer panel there is nothing to show at all; a direct panel is optional
+        // and the caller falls back to framebuffer mode.
+        if (!job->direct) ESP_ERROR_CHECK(err);
+        Serial0.printf("[display] direct mode unavailable (%s); free DMA RAM %u, largest block %u\n",
+                       esp_err_to_name(err), (unsigned)heap_caps_get_free_size(MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL),
+                       (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL));
+        job->handle = nullptr;
+        xSemaphoreGive(job->done);
+        vTaskDelete(NULL);
+        return;
+    }
     if (job->callbacks) {
         // Must be registered before panel_init starts DMA, which immediately asks for the first lines.
         ESP_ERROR_CHECK(esp_lcd_rgb_panel_register_event_callbacks(job->handle, job->callbacks, job->callbackCtx));
@@ -246,15 +259,23 @@ BaseType_t panelCore = 0;
 
 namespace detail {
 
-void recreatePanel(bool direct, const esp_lcd_rgb_panel_event_callbacks_t *callbacks, void *ctx) {
+bool recreatePanel(bool direct, const esp_lcd_rgb_panel_event_callbacks_t *callbacks, void *ctx) {
     // Backlight off while switching hides the brief garbage between the two panels.
     gpio_set_level(LCD_BK, LOW);
     runPanelJob({false, false, nullptr, nullptr, panelHandle, nullptr}, panelCore);
     panelCore = direct ? DIRECT_CORE : xPortGetCoreID();
     panelHandle = runPanelJob({true, direct, callbacks, ctx, nullptr, nullptr}, panelCore);
+    const bool ok = panelHandle != nullptr;
+    if (!ok) {
+        // Direct panel failed (out of internal RAM): go back to the framebuffer panel.
+        direct = false;
+        panelCore = xPortGetCoreID();
+        panelHandle = runPanelJob({true, false, nullptr, nullptr, nullptr, nullptr}, panelCore);
+    }
     delay(40);  // let at least one full frame scan out
     gpio_set_level(LCD_BK, HIGH);
     if (!direct) gfx->rebind(panelHandle);
+    return ok;
 }
 
 }  // namespace detail

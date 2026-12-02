@@ -15,7 +15,10 @@ namespace display {
 using LineFiller = void (*)(uint16_t *dst, int y, int lines, void *ctx);
 
 // Switches to direct mode. gfx, startFrame/getFramebuffer/endFrame must not be used until endDirect().
-void beginDirect(LineFiller fill, void *ctx);
+// Returns false if there isn't enough internal RAM for it; the display then stays in framebuffer mode
+// (don't call endDirect()). Switching needs ~40 KB of DMA-capable internal RAM, so switch before
+// allocating large internal buffers and free them before endDirect().
+bool beginDirect(LineFiller fill, void *ctx);
 
 // Returns to framebuffer mode. The framebuffers start black; redraw the whole screen.
 void endDirect();

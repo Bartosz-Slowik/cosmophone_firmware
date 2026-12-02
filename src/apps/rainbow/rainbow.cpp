@@ -49,7 +49,7 @@ void run() {
         extPal[i] = extPal[i + 480] = hsv565(i * 360 / 480);
     }
 
-    sys::display::beginDirect(fillLines, nullptr);
+    if (!sys::display::beginDirect(fillLines, nullptr)) return;
     while (!sys::touch::isTouched()) {
         delay(10);
     }

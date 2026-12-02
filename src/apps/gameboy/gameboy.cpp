@@ -87,11 +87,6 @@ constexpr int MAX_SKIP = 3;          // max consecutive frames emulated without 
 constexpr int MAX_LAG_FRAMES = 30;   // beyond this, resync the clock instead of catching up
 constexpr int64_t PERF_PERIOD_US = 2000000;
 
-// gnuboy allocates WRAM/VRAM/cart RAM with malloc; by default anything over 4 KB lands in PSRAM.
-// Raise the limit while it allocates so the emulated RAM is in fast internal memory.
-constexpr size_t INTERNAL_ALLOC_LIMIT = 128 * 1024;
-constexpr size_t DEFAULT_ALLOC_LIMIT = CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL;
-
 struct Rom {
     std::string path;
     std::string name;  // file name without extension
@@ -297,19 +292,30 @@ uint8_t *loadFile(const char *path, size_t *size) {
 
 bool initEmulator() {
     if (emuReady) return true;
-    for (auto &buf : gbBuf) {
-        buf = (uint16_t *)heap_caps_calloc(GB_WIDTH * GB_HEIGHT, sizeof(uint16_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-        if (!buf) return false;
-    }
     // gnuboy_init allocates its state without freeing previous allocations, so it runs once per boot.
+    // Its RAM (>4 KB blocks) lands in PSRAM, so it doesn't permanently take internal RAM from Wi-Fi/TLS.
     // There is no audio output yet: the sound core runs but has no buffer to write into.
-    heap_caps_malloc_extmem_enable(INTERNAL_ALLOC_LIMIT);
-    const int rc = gnuboy_init(32000, GB_AUDIO_MONO_S16, GB_PIXEL_565_LE, nullptr, nullptr);
-    heap_caps_malloc_extmem_enable(DEFAULT_ALLOC_LIMIT);
-    if (rc < 0) return false;
+    if (gnuboy_init(32000, GB_AUDIO_MONO_S16, GB_PIXEL_565_LE, nullptr, nullptr) < 0) return false;
     gnuboy_set_soundbuffer(nullptr, 0);
     emuReady = true;
     return true;
+}
+
+// GB frames are read by the LCD interrupt, so prefer internal RAM; PSRAM still works if it's short.
+bool allocFrames() {
+    for (auto &buf : gbBuf) {
+        buf = (uint16_t *)heap_caps_calloc(GB_WIDTH * GB_HEIGHT, sizeof(uint16_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+        if (!buf) buf = (uint16_t *)heap_caps_calloc(GB_WIDTH * GB_HEIGHT, sizeof(uint16_t), MALLOC_CAP_SPIRAM);
+        if (!buf) return false;
+    }
+    return true;
+}
+
+void freeFrames() {
+    for (auto &buf : gbBuf) {
+        heap_caps_free(buf);
+        buf = nullptr;
+    }
 }
 
 struct Input {
@@ -432,8 +438,12 @@ bool buildOverlay(Overlay &o, bool hidden) {
     }
     if (count > UINT16_MAX) return false;
 
-    o.spans = (Span *)heap_caps_malloc(std::max<size_t>(count, 1) * sizeof(Span), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-    o.rowStart = (uint16_t *)heap_caps_malloc((H + 1) * sizeof(uint16_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    // Read by the LCD interrupt: internal RAM if possible, PSRAM otherwise.
+    const size_t spanBytes = std::max<size_t>(count, 1) * sizeof(Span), rowBytes = (H + 1) * sizeof(uint16_t);
+    o.spans = (Span *)heap_caps_malloc(spanBytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    if (!o.spans) o.spans = (Span *)heap_caps_malloc(spanBytes, MALLOC_CAP_SPIRAM);
+    o.rowStart = (uint16_t *)heap_caps_malloc(rowBytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    if (!o.rowStart) o.rowStart = (uint16_t *)heap_caps_malloc(rowBytes, MALLOC_CAP_SPIRAM);
     if (!o.spans || !o.rowStart) return false;
 
     size_t n = 0;
@@ -472,7 +482,7 @@ void IRAM_ATTR fillLines(uint16_t *dst, int y, int lines, void *) {
     const Overlay &overlay = overlays[controlsHidden ? 1 : 0];
 
     for (int i = 0; i < lines; i++, y++, dst += W) {
-        if (y < GAME_H) {
+        if (y < GAME_H && frame) {
             // 3x horizontal scale, two source pixels -> three 32-bit stores.
             const uint16_t *src = frame + (y / SCALE) * GB_WIDTH;
             uint32_t *out = (uint32_t *)dst;
@@ -518,9 +528,7 @@ void play(const Rom &rom) {
         waitBack();
         return;
     }
-    heap_caps_malloc_extmem_enable(INTERNAL_ALLOC_LIMIT);
     const int loaded = gnuboy_load_rom(data, size);
-    heap_caps_malloc_extmem_enable(DEFAULT_ALLOC_LIMIT);
     if (loaded < 0) {
         heap_caps_free(data);
         drawMessage("Not a valid GB/GBC ROM", rom.name.substr(0, 38).c_str());
@@ -540,11 +548,33 @@ void play(const Rom &rom) {
         waitBack();
         return;
     }
-    for (auto *buf : gbBuf) memset(buf, 0, GB_WIDTH * GB_HEIGHT * sizeof(uint16_t));
-    shownFrame = gbBuf[0];
+    // Switch the display first: the direct panel's line buffers need internal DMA RAM, which the
+    // framebuffer panel releases right before. The GB frames are allocated only afterwards.
+    shownFrame = nullptr;  // the interrupt draws black until the first frame
     pendingFrame = nullptr;
     pressedMask = 0;
-    sys::display::beginDirect(fillLines, nullptr);
+    Serial0.printf("[gb] internal RAM free %u, largest block %u\n",
+                   (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+                   (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
+    if (!sys::display::beginDirect(fillLines, nullptr)) {
+        freeOverlays();
+        gnuboy_free_rom();
+        heap_caps_free(data);
+        drawMessage("Out of memory", "Not enough RAM for the game screen");
+        waitBack();
+        return;
+    }
+    if (!allocFrames()) {
+        sys::display::endDirect();
+        freeFrames();
+        freeOverlays();
+        gnuboy_free_rom();
+        heap_caps_free(data);
+        drawMessage("Out of memory", "Not enough RAM for the game screen");
+        waitBack();
+        return;
+    }
+    shownFrame = gbBuf[0];
 
     uint32_t dirtySince = 0;
     Perf perf;
@@ -626,7 +656,8 @@ void play(const Rom &rom) {
         }
     }
 
-    sys::display::endDirect();
+    sys::display::endDirect();  // the interrupt no longer reads the frames or overlay after this
+    freeFrames();
     freeOverlays();
     if (gnuboy_sram_dirty()) gnuboy_save_sram(savePath.c_str(), false);
     gnuboy_free_rom();
