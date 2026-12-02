@@ -144,13 +144,13 @@ void drawThickLine(int x0, int y0, int x1, int y1, uint16_t color) {
 }  // namespace
 
 void run() {
-    uint16_t *fb = sys::display::getBufferedFramebuffer();
+    uint16_t *fb = sys::display::getFramebuffer();
     int selected_color = 0;
 
     loadCanvas(fb);
     drawTopBar();
     drawBottomBar(selected_color);
-    sys::display::flush();
+    sys::display::endFrame();
 
     bool had_touch = false;
     sys::touch::Point prev = {0, 0};
@@ -158,7 +158,7 @@ void run() {
     int picked_color = -1;
 
     while (true) {
-        fb = sys::display::getBufferedFramebuffer();
+        fb = sys::display::getFramebuffer();
         sys::touch::Point t = {0, 0};
         const bool touching = sys::touch::getTouch(t);
 
@@ -173,7 +173,7 @@ void run() {
             } else if (t.y >= CANVAS_Y0 && t.y < CANVAS_Y1) {
                 action = TouchAction::DRAW;
                 drawBrushDot(t.x, t.y, PALETTE[selected_color]);
-                sys::display::flush();
+                sys::display::endFrame();
             } else {
                 action = TouchAction::NONE;
             }
@@ -183,7 +183,7 @@ void run() {
                 prev.y >= CANVAS_Y0 && prev.y < CANVAS_Y1 &&
                 t.y >= CANVAS_Y0 && t.y < CANVAS_Y1) {
                 drawThickLine(prev.x, prev.y, t.x, t.y, PALETTE[selected_color]);
-                sys::display::flush();
+                sys::display::endFrame();
             }
             prev = t;
         } else if (!touching && had_touch) {
@@ -191,14 +191,14 @@ void run() {
                 clearCanvas(fb);
                 drawTopBar();
                 drawBottomBar(selected_color);
-                sys::display::flush();
+                sys::display::endFrame();
             } else if (action == TouchAction::EXIT) {
                 saveCanvas(fb);
                 return;
             } else if (action == TouchAction::COLOR_PICK && picked_color >= 0) {
                 selected_color = picked_color;
                 drawBottomBar(selected_color);
-                sys::display::flush();
+                sys::display::endFrame();
             }
             action = TouchAction::NONE;
             picked_color = -1;

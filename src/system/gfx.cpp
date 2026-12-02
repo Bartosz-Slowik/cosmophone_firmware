@@ -2,6 +2,7 @@
 #include "system/globals.h"
 #include <esp_err.h>
 #include <esp_lcd_panel_rgb.h>
+#include <cstring>
 
 namespace sys::display {
 
@@ -54,6 +55,13 @@ bool GFX::startFrame(bool block) {
 
 void GFX::endFrame() {
     pending_sync = true;
+    uint32_t _;
+    while (pending_sync) {
+        xTaskGenericNotifyWait(MainTaskRenderNotifyIndex, 0, UINT32_MAX, &_, portMAX_DELAY);
+    }
+    // Apps draw incrementally, so the new back buffer must start from what is now on screen.
+    uint16_t *front = (_framebuffer == fb1) ? fb2 : fb1;
+    memcpy(_framebuffer, front, WIDTH * HEIGHT * sizeof(uint16_t));
 }
 
 void GFX::flush(bool force_flush) {
@@ -74,7 +82,7 @@ bool GFX::vsyncCallback() {
     }
     
     BaseType_t task_wakeup = pdFALSE;
-    xTaskGenericNotify(render_task_handle, MainTaskRenderNotifyIndex, task_wakeup, eSetValueWithOverwrite, NULL);
+    xTaskGenericNotifyFromISR(render_task_handle, MainTaskRenderNotifyIndex, 0, eSetValueWithOverwrite, NULL, &task_wakeup);
     return task_wakeup == pdTRUE;
 }
 
@@ -102,7 +110,7 @@ void GFX::swapBuffers() {
         _framebuffer = fb2;
     }
     else {
-        _framebuffer = fb2;
+        _framebuffer = fb1;
     }
 }
 

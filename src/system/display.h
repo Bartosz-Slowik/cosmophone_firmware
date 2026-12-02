@@ -1,5 +1,5 @@
 #pragma once
-#include <display/Arduino_RGB_Display.h>
+#include "system/gfx.hpp"
 #include <sys/types.h>
 
 namespace sys {
@@ -11,21 +11,21 @@ void init();
 void drawBackButton(uint16_t bg = 0x2145, uint16_t border = 0x07FF, uint16_t textColor = 0xFFFF);
 bool backButtonTapped(int tx, int ty);
 
-// Returns the visible display framebuffer for direct pixel writes.
-// After writing, call flushDirect() to make the DMA see updated data.
-uint16_t *getDirectFramebuffer();
-uint16_t *getBufferedFramebuffer();
+// Double-buffered, vsync-synchronized display.
+// All drawing (gfx or raw pixels) goes to the back buffer and becomes visible on endFrame().
 
-void flushDirect();
-void flush();
+// Optional pacing: waits for the next vsync (returns immediately if one happened since the last call).
+bool startFrame(bool block = true);
+
+// Back buffer for raw pixel writes. Changes after every endFrame(), so re-fetch it each frame.
+uint16_t *getFramebuffer();
+
+// Shows the back buffer at the next vsync and blocks until it's on screen. The new back buffer starts as
+// a copy of what's now shown, so apps can keep drawing incrementally.
+void endFrame();
 
 }  // namespace display
 }  // namespace sys
 
 // Convenience: global gfx pointer for drawing.
-#ifdef NEW_DISPLAY_TEST
-#include "system/experiments/new_display/gfx.hpp"
 extern sys::display::GFX *gfx;
-#else
-extern Arduino_GFX *gfx;
-#endif

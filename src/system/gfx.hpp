@@ -17,7 +17,7 @@ public:
      * @return true if block==true or if vsync occurred since last startFrame() call. false otherwise
      */
     bool startFrame(bool block = true); 
-    void endFrame(); // finishes frame and signals to swap buffers (draw frame on screen)
+    void endFrame(); // finishes frame, blocks until buffers are swapped at vsync (draw frame on screen)
 
     void flush(bool force_flush = false) override; // deprecated. use startFrame()
 

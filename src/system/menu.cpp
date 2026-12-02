@@ -90,7 +90,7 @@ static void drawMenu() {
     gfx->fillScreen(M_BG);
     drawHeader();
     for (int i = 0; i < N_ITEMS; i++) drawItem(i, false);
-    sys::display::flush();
+    sys::display::endFrame();
 }
 
 static int itemHit(int tx, int ty) {
@@ -125,7 +125,7 @@ AppMode showMenu() {
                     if (item >= 0) drawItem(item, true);
                     hlItem = item;
                 }
-                sys::display::flush();
+                sys::display::endFrame();
             }
             delay(10);
             continue;
@@ -134,7 +134,7 @@ AppMode showMenu() {
 
         if (hlItem >= 0 || hlGear) {
             if (hlItem >= 0) { drawItem(hlItem, false); hlItem = -1; }
-            sys::display::flush();
+            sys::display::endFrame();
         }
 
         int idx = itemHit(t.x, t.y);
