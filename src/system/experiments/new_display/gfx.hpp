@@ -11,13 +11,8 @@ public:
 
     bool begin(int32_t speed = GFX_NOT_DEFINED) override;
 
-    /**
-     * @brief Begins frame drawing
-     * @param[in] block if true then will block waiting for vsync
-     * @return true if block==true or if vsync occurred since last startFrame() call. false otherwise
-     */
-    bool startFrame(bool block = true); 
-    void endFrame(); // finishes frame and signals to swap buffers (draw frame on screen)
+    void startFrame(bool preserve);
+    void endFrame();
 
     void flush(bool force_flush = false) override; // deprecated. use startFrame()
 
@@ -35,15 +30,19 @@ public:
     uint16_t *getSecondFramebuffers(); // use getCurrentFramebuffer for rendering 
 
 private:
-    bool vsyncCallback();
-    void swapBuffers();
+    bool frameBufferCompleteCallback();
 
     esp_lcd_panel_handle_t panel_handle;
     uint16_t *fb1;
     uint16_t *fb2;
+    uint16_t *front_framebuffer;
+    uint16_t *draw_framebuffer;
     TaskHandle_t render_task_handle = nullptr;
-    volatile bool pending_sync = false;
+    volatile uint32_t frame_buf_complete_count = 0;
+    uint32_t wait_for_frame_complete_after = 0;
+    bool frame_active = false;
+    bool wait_for_frame_complete = false;
 
-}; // class GFX 
+}; // class GFX
 
-} // namespace sys::display 
+} // namespace sys::display

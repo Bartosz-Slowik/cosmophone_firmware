@@ -166,19 +166,23 @@ void init() {
             },
         },
         .data_width = 16, // RGB565
+#if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 4
+        .in_color_format = LCD_COLOR_FMT_RGB565,
+#else
         .bits_per_pixel = 16,
+#endif
         .num_fbs = 2,
         .bounce_buffer_size_px = 480*20, // can be optimalized
         .dma_burst_size = 64,
-        .hsync_gpio_num = 16,
-        .vsync_gpio_num = 17,
-        .de_gpio_num = 18,
-        .pclk_gpio_num = 21,
+        .hsync_gpio_num = GPIO_NUM_16,
+        .vsync_gpio_num = GPIO_NUM_17,
+        .de_gpio_num = GPIO_NUM_18,
+        .pclk_gpio_num = GPIO_NUM_21,
         .disp_gpio_num = GPIO_NUM_NC,
         .data_gpio_nums = {
-            4,  5,  6,  7,  15,
-            8,  20, 3,  46, 9, 10,
-            11, 12, 13, 14, 0
+            GPIO_NUM_4,  GPIO_NUM_5,  GPIO_NUM_6,  GPIO_NUM_7,  GPIO_NUM_15,
+            GPIO_NUM_8,  GPIO_NUM_20, GPIO_NUM_3,  GPIO_NUM_46, GPIO_NUM_9, GPIO_NUM_10,
+            GPIO_NUM_11, GPIO_NUM_12, GPIO_NUM_13, GPIO_NUM_14, GPIO_NUM_0
         },
         .flags = {
             .disp_active_low = false,
@@ -211,26 +215,18 @@ bool backButtonTapped(int tx, int ty) {return false;}
 
 uint16_t *getCurrentFramebuffer() { return gfx->getCurrentFramebuffer(); }
 
-void startFrame() {
-    gfx->startFrame();
-}
-
-void endFrame() {
-    gfx->endFrame();
-}
-
 void flush() {
-    endFrame();
+    gfx->flush();
 }
 
 // ==== backwards compatiblity
 uint16_t *getDirectFramebuffer() {
-    startFrame();
+    gfx->startFrame(false);
     return getCurrentFramebuffer();
 }
 
 uint16_t *getBufferedFramebuffer() {
-    startFrame();
+    gfx->startFrame(true);
     return getCurrentFramebuffer();
 }
 

@@ -2,8 +2,13 @@
 #include "system/globals.h"
 #include <esp_err.h>
 #include <esp_lcd_panel_rgb.h>
+#include <cstring>
 
 namespace sys::display {
+
+namespace {
+constexpr size_t FRAMEBUFFER_BYTES = SCREEN_W * SCREEN_H * sizeof(uint16_t);
+}
 
 GFX::GFX(esp_lcd_panel_handle_t panel_handle) :
     Arduino_RGB_Display(
@@ -31,50 +36,85 @@ bool GFX::begin(int32_t speed) {
             (void **)&fb2
         )
     );
-    _framebuffer = fb1;
-
-    esp_lcd_rgb_panel_event_callbacks_t callbacks {
-        .on_vsync = [](esp_lcd_panel_handle_t panel, const esp_lcd_rgb_panel_event_data_t *edata, void *user_ctx) -> bool {
-            return ((GFX*)user_ctx)->vsyncCallback();
-        }
-    };
-
-    esp_lcd_rgb_panel_register_event_callbacks(panel_handle, &callbacks, this);
+    front_framebuffer = fb1;
+    draw_framebuffer = fb2;
+    _framebuffer = draw_framebuffer;
 
     render_task_handle = xTaskGetCurrentTaskHandle();
 
-    return true;
-} 
+    esp_lcd_rgb_panel_event_callbacks_t callbacks = {};
+    callbacks.on_frame_buf_complete =
+        [](esp_lcd_panel_handle_t, const esp_lcd_rgb_panel_event_data_t *, void *user_ctx) -> bool {
+        return static_cast<GFX *>(user_ctx)->frameBufferCompleteCallback();
+    };
+    ESP_ERROR_CHECK(esp_lcd_rgb_panel_register_event_callbacks(panel_handle, &callbacks, this));
 
-bool GFX::startFrame(bool block) {
-    uint32_t _;
-    BaseType_t result = xTaskGenericNotifyWait(MainTaskRenderNotifyIndex, 0, UINT32_MAX, &_, block ? portMAX_DELAY : 0);
-    return result == pdTRUE;
+    std::memset(fb1, 0, FRAMEBUFFER_BYTES);
+    std::memset(fb2, 0, FRAMEBUFFER_BYTES);
+
+    return true;
+}
+
+void GFX::startFrame(bool preserve) {
+    if (frame_active) {
+        return;
+    }
+
+    while (wait_for_frame_complete &&
+           frame_buf_complete_count == wait_for_frame_complete_after) {
+        uint32_t notification_value;
+        xTaskNotifyWaitIndexed(
+            MainTaskRenderNotifyIndex, 0, UINT32_MAX, &notification_value, portMAX_DELAY);
+    }
+    wait_for_frame_complete = false;
+
+    if (preserve) {
+        std::memcpy(draw_framebuffer, front_framebuffer, FRAMEBUFFER_BYTES);
+    }
+    _framebuffer = draw_framebuffer;
+    frame_active = true;
 }
 
 void GFX::endFrame() {
-    pending_sync = true;
+    if (!frame_active) {
+        return;
+    }
+
+    ESP_ERROR_CHECK(esp_lcd_panel_draw_bitmap(
+        panel_handle, 0, 0, WIDTH, HEIGHT, _framebuffer));
+
+    front_framebuffer = draw_framebuffer;
+    draw_framebuffer = (front_framebuffer == fb1) ? fb2 : fb1;
+    _framebuffer = draw_framebuffer;
+    frame_active = false;
+    wait_for_frame_complete_after = frame_buf_complete_count;
+    wait_for_frame_complete = true;
 }
 
-void GFX::flush(bool force_flush) {
-    endWrite();
+void GFX::flush(bool) {
+    endFrame();
 }
 
 // === mock
 void GFX::writePixelPreclipped(int16_t x, int16_t y, uint16_t color) {
+    startFrame(true);
     _framebuffer[x + y * _width] = color;
 }
-void GFX::startWrite() {}
+void GFX::startWrite() {
+    startFrame(true);
+}
 void GFX::endWrite() {}
 
-bool GFX::vsyncCallback() {
-    if (pending_sync) {
-        swapBuffers(); 
-        pending_sync = false;
-    }
-    
+bool GFX::frameBufferCompleteCallback() {
+    const uint32_t count = frame_buf_complete_count + 1;
+    frame_buf_complete_count = count;
     BaseType_t task_wakeup = pdFALSE;
-    xTaskGenericNotify(render_task_handle, MainTaskRenderNotifyIndex, task_wakeup, eSetValueWithOverwrite, NULL);
+    xTaskNotifyIndexedFromISR(
+        render_task_handle,
+        MainTaskRenderNotifyIndex,
+        count,
+        eSetValueWithOverwrite,
+        &task_wakeup);
     return task_wakeup == pdTRUE;
 }
 
@@ -90,20 +130,6 @@ uint16_t *GFX::getFirstFramebuffers() {
 
 uint16_t *GFX::getSecondFramebuffers() {
     return fb2;
-}
-
-// === private
-
-void GFX::swapBuffers() {
-    // safe to use in callback coz it just swaps pointers
-    esp_lcd_panel_draw_bitmap(panel_handle, 0, 0, WIDTH, HEIGHT, _framebuffer);
-
-    if (_framebuffer == fb1) {
-        _framebuffer = fb2;
-    }
-    else {
-        _framebuffer = fb2;
-    }
 }
 
 } // namespace sys::display
