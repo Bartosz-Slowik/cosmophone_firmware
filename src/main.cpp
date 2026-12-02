@@ -3,6 +3,7 @@
 #include "system/fs.h"
 #include "system/userconfig.h"
 #include "system/touch.h"
+#include "system/sd.h"
 #include "system/menu.h"
 #include "apps/sketch/sketch.h"
 #include "apps/rainbow/rainbow.h"
@@ -20,6 +21,7 @@ void setup() {
     sys::fs::init(true);
     sys::userconfig::init();
     sys::display::init();
+    sys::sd::init();
     sys::touch::init();
 }
 
