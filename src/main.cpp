@@ -7,6 +7,7 @@
 #include "system/menu.h"
 #include "apps/sketch/sketch.h"
 #include "apps/rainbow/rainbow.h"
+#include "apps/gameboy/gameboy.h"
 
 void setup() {
     Serial0.begin(115200);
@@ -31,6 +32,7 @@ void loop() {
     switch (selectedMode) {
         case AppMode::SKETCH: apps::sketch::run(); break;
         case AppMode::RAINBOW: apps::rainbow::run(); break;
+        case AppMode::GAMEBOY: apps::gameboy::run(); break;
         default: break;
     }
 }

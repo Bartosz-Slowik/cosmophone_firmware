@@ -28,6 +28,7 @@ constexpr uint16_t M_TEXT    = 0xFFFF;  // white
 static const MenuItem ITEMS[] = {
     { "SKETCH",      "Finger drawing pad",      0x07FF, AppMode::SKETCH    },
     { "RAINBOW",     "Scrolling rainbow demo",   0xF81F, AppMode::RAINBOW   },
+    { "GAME BOY",    "GB / GBC games from SD",   0x07E0, AppMode::GAMEBOY   },
 };
 constexpr int N_ITEMS = sizeof(ITEMS) / sizeof(ITEMS[0]);
 
