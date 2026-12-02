@@ -6,6 +6,11 @@ namespace menu {
 enum class AppMode {
     SKETCH,
     RAINBOW,
+    SETTINGS,
+    MEMES,
+    JBZD,
+    MESHTASTIC,
+    TELEGRAM,
 };
 
 

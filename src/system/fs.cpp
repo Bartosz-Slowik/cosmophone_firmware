@@ -1,4 +1,5 @@
 #include "system/fs.h"
+#include <Arduino.h>
 #include <LittleFS.h>
 #include <climits>
 #include <cstdio>
@@ -60,9 +61,22 @@ bool writeWholeFile(const char *path, const void *src, size_t bytes) {
   if (!path || !src || bytes == 0) return false;
   File f = LittleFS.open(path, "w");
   if (!f) return false;
-  const size_t n = f.write((const uint8_t *)src, bytes);
+  constexpr size_t chunk_bytes = 4096;
+  const uint8_t *data = static_cast<const uint8_t *>(src);
+  size_t written = 0;
+  while (written < bytes) {
+    const size_t remaining = bytes - written;
+    const size_t chunk = remaining < chunk_bytes ? remaining : chunk_bytes;
+    const size_t count = f.write(data + written, chunk);
+    if (count != chunk) {
+      f.close();
+      return false;
+    }
+    written += count;
+    delay(1);
+  }
   f.close();
-  return n == bytes;
+  return written == bytes;
 }
 
 bool readRelative(const char *relative_path, void *dest, size_t expected_bytes) {
