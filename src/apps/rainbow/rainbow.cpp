@@ -1,5 +1,6 @@
 #include "rainbow.h"
 #include "system/display.h"
+#include "system/display_direct.h"
 #include "system/touch.h"
 #include <string.h>
 
@@ -7,7 +8,6 @@ namespace apps {
 namespace rainbow {
 
 constexpr int W = 480;
-constexpr int H = 480;
 
 static uint16_t hsv565(int h) {
     int region = h / 60;
@@ -32,25 +32,28 @@ static uint16_t hsv565(int h) {
 //     return rising;
 // }
 
+// Every row shows the same 480-entry window into a doubled palette, so the display interrupt builds lines
+// straight from internal RAM (direct mode). The window moves one pixel per refresh.
+static uint16_t extPal[960];
+static int offs = 0;  // only used by the display interrupt; changes at the start of each frame
+
+static void IRAM_ATTR fillLines(uint16_t *dst, int y, int lines, void *) {
+    if (y == 0 && ++offs >= 480) offs = 0;
+    for (int i = 0; i < lines; i++, dst += W) {
+        memcpy(dst, &extPal[offs], W * sizeof(uint16_t));
+    }
+}
+
 void run() {
-    static uint16_t extPal[960];
     for (int i = 0; i < 480; i++) {
         extPal[i] = extPal[i + 480] = hsv565(i * 360 / 480);
     }
 
-    int       offs = 0;
-    bool      prev = false;
-
+    sys::display::beginDirect(fillLines, nullptr);
     while (!sys::touch::isTouched()) {
-        sys::display::startFrame();
-        uint16_t *fb = sys::display::getFramebuffer();
-        uint16_t *row = &extPal[offs];
-        for (int y = 0; y < H; y++) {
-            memcpy(fb + y * W, row, W * 2);
-        }
-        sys::display::endFrame();
-        if (++offs >= 480) offs = 0;
+        delay(10);
     }
+    sys::display::endDirect();
 }
 
 }  // namespace rainbow
