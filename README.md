@@ -77,3 +77,26 @@ Use a Meshtastic-supported ESP32-S3/SX1262 board for the radio side, such as a
 LILYGO LoRa T3-S3. I found no generic ESP32-C5 target in the current official
 device list; see the [supported hardware
 overview](https://meshtastic.org/docs/hardware/devices/).
+
+## Telegram bot app
+
+The Telegram app uses the `UniversalTelegramBot` ESP32/Arduino library to send
+a text message to one configured chat using the Telegram Bot API. Create a bot
+with [@BotFather](https://t.me/BotFather), start a chat
+with it, then enter its bot token and the destination chat ID from the app's
+Configure Bot screen. Keep the token private; do not put it in source code or
+send it in chat. The token is stored in the device's LittleFS configuration
+file, which is not encrypted by this firmware.
+
+To find your chat ID, copy `.env.example` to `.env` and add your token from
+`@BotFather` after `TELEGRAM_BOT_TOKEN=`. The `.env` file is Git-ignored. Run
+`py tools\get_telegram_chat_id.py` from this folder, then send `/start` to your
+bot in Telegram. The helper reads the token from `.env` (or prompts for it
+hidden if unset), prints chat IDs it receives, and never saves the token
+elsewhere. Enter the token and chosen chat ID in the device's Configure Bot
+screen. Create the bot token with `@BotFather` using `/newbot`.
+
+Telegram requests use HTTPS with the ESP32 built-in CA certificate bundle.
+Wi-Fi and a synchronized system clock are required. The bot must be allowed to
+message the configured chat. This app sends messages as a bot; it does not read
+incoming Telegram messages or send from a personal Telegram account.

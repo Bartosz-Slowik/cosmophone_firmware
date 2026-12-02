@@ -32,6 +32,7 @@ static const MenuItem ITEMS[] = {
     { "MEMES",       "Random internet memes",    0xFFE0, AppMode::MEMES     },
     { "JBZD",        "Square memes from JBZD",   0xF800, AppMode::JBZD      },
     { "MESHTASTIC",  "LoRa text messaging",      0x07E0, AppMode::MESHTASTIC },
+    { "TELEGRAM",    "Send bot messages",        0x249F, AppMode::TELEGRAM },
 };
 constexpr int N_ITEMS = sizeof(ITEMS) / sizeof(ITEMS[0]);
 

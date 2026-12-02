@@ -12,6 +12,7 @@ namespace {
 
 constexpr int DISPLAY_WIDTH = 480;
 constexpr int DISPLAY_HEIGHT = 480;
+constexpr size_t MAX_INPUT_CAPACITY = 256;
 constexpr int PANEL_TOP = 220;
 constexpr int VALUE_Y = 244;
 constexpr int VALUE_H = 34;
@@ -168,7 +169,15 @@ void drawKeyboard(const char *title, const char *value, size_t capacity,
     gfx->setCursor(24, VALUE_Y + 13);
 
     const size_t length = stringLength(value, capacity);
-    for (size_t i = 0; i < length; ++i) {
+    constexpr size_t visible_characters = (DISPLAY_WIDTH - 48) / 6;
+    const size_t first_visible =
+        length > visible_characters
+            ? length - visible_characters + 3
+            : 0;
+    if (first_visible > 0) {
+        gfx->print("...");
+    }
+    for (size_t i = first_visible; i < length; ++i) {
         gfx->write(static_cast<uint8_t>(mask ? '*' : value[i]));
     }
 
@@ -211,8 +220,10 @@ void drawKeyboard(const char *title, const char *value, size_t capacity,
 }  // namespace
 
 bool input(const char *title, char *value, size_t capacity, bool mask) {
-    if (title == nullptr || value == nullptr || capacity < 2 || capacity > 64) {
-        Serial0.println("[error] Keyboard requires a value buffer of 2-64 bytes");
+    if (title == nullptr || value == nullptr || capacity < 2 ||
+        capacity > MAX_INPUT_CAPACITY) {
+        Serial0.println(
+            "[error] Keyboard requires a value buffer of 2-256 bytes");
         return false;
     }
     value[capacity - 1] = '\0';

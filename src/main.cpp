@@ -10,6 +10,7 @@
 #include "apps/settings/settings.h"
 #include "apps/memes/memes.h"
 #include "apps/meshtastic/meshtastic.h"
+#include "apps/telegram/telegram.h"
 
 void setup() {
     Serial0.begin(115200);
@@ -38,6 +39,7 @@ void loop() {
         case AppMode::MEMES: apps::memes::run(); break;
         case AppMode::JBZD: apps::memes::runJbzd(); break;
         case AppMode::MESHTASTIC: apps::meshtastic::run(); break;
+        case AppMode::TELEGRAM: apps::telegram::run(); break;
         default: break;
     }
 }
