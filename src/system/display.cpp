@@ -1,4 +1,5 @@
 #include "system/display.h"
+#include "system/display_internal.h"
 #include <Arduino.h>
 #include <esp_lcd_panel_rgb.h>
 #include <esp_lcd_panel_ops.h>
@@ -139,9 +140,32 @@ constexpr int BACK_BTN_Y = 4;
 constexpr int BACK_BTN_W = 44;
 constexpr int BACK_BTN_H = 44;
 
-void init() {
-    gpio_set_direction(LCD_BK, GPIO_MODE_OUTPUT);
-    gpio_set_level(LCD_BK, LOW); // safety: set to low unit init is done 
+struct PanelJob {
+    bool create;                    // false: delete `handle`
+    bool direct;                    // create a framebuffer-less panel
+    const esp_lcd_rgb_panel_event_callbacks_t *callbacks;  // optional, registered before the panel starts
+    void *callbackCtx;
+    esp_lcd_panel_handle_t handle;
+    SemaphoreHandle_t done;
+};
+
+esp_lcd_panel_handle_t panelHandle = nullptr;
+bool initCommandsSent = false;
+
+// The RGB driver installs its interrupt (bounce-buffer fills + vsync) on the core that creates the panel,
+// and it must be freed on that core too.
+// - Framebuffer mode stays on the app's core, as before direct mode existed: the interrupt then never reads
+//   PSRAM at the same moment as app code writing to the framebuffer, so heavy drawing can't starve it.
+// - Direct mode runs on core 0: its interrupt reads only internal RAM, and the app keeps core 1 to itself.
+void panelJobTask(void *arg) {
+    PanelJob *job = (PanelJob *)arg;
+
+    if (!job->create) {
+        ESP_ERROR_CHECK(esp_lcd_panel_del(job->handle));
+        xSemaphoreGive(job->done);
+        vTaskDelete(NULL);
+        return;
+    }
 
     esp_lcd_rgb_panel_config_t panelConfig = {
         .clk_src = LCD_CLK_SRC_DEFAULT,
@@ -168,7 +192,7 @@ void init() {
         .data_width = 16, // RGB565
         .in_color_format = LCD_COLOR_FMT_RGB565,
         .out_color_format = LCD_COLOR_FMT_RGB565,
-        .num_fbs = 2,
+        .num_fbs = job->direct ? 0u : 2u,
         .bounce_buffer_size_px = 480*20, // can be optimalized
         .dma_burst_size = 64,
         .hsync_gpio_num = GPIO_NUM_16,
@@ -184,26 +208,73 @@ void init() {
         .flags = {
             .disp_active_low = false,
             .refresh_on_demand = false,
-            .fb_in_psram = true,
-            .double_fb = true,
-            .no_fb = false,
+            .fb_in_psram = !job->direct,
+            .double_fb = !job->direct,
+            .no_fb = job->direct,
             .bb_invalidate_cache = false,
         }
     };
 
-    esp_lcd_panel_handle_t panel_handle;
-    ESP_ERROR_CHECK(esp_lcd_new_rgb_panel(&panelConfig, &panel_handle));
-    ESP_ERROR_CHECK(esp_lcd_panel_reset(panel_handle));
-    sendInitCommands();
-    ESP_ERROR_CHECK(esp_lcd_panel_init(panel_handle));
+    ESP_ERROR_CHECK(esp_lcd_new_rgb_panel(&panelConfig, &job->handle));
+    if (job->callbacks) {
+        // Must be registered before panel_init starts DMA, which immediately asks for the first lines.
+        ESP_ERROR_CHECK(esp_lcd_rgb_panel_register_event_callbacks(job->handle, job->callbacks, job->callbackCtx));
+    }
+    ESP_ERROR_CHECK(esp_lcd_panel_reset(job->handle));
+    if (!initCommandsSent) {
+        // The ST7701 keeps its configuration while powered, so only the first panel needs it.
+        sendInitCommands();
+        initCommandsSent = true;
+    }
+    ESP_ERROR_CHECK(esp_lcd_panel_init(job->handle));
+
+    xSemaphoreGive(job->done);
+    vTaskDelete(NULL);
+}
+
+constexpr BaseType_t DIRECT_CORE = 0;
+
+esp_lcd_panel_handle_t runPanelJob(PanelJob job, BaseType_t core) {
+    job.done = xSemaphoreCreateBinary();
+    xTaskCreatePinnedToCore(panelJobTask, "lcd_panel", 4096, &job, configMAX_PRIORITIES - 1, nullptr, core);
+    xSemaphoreTake(job.done, portMAX_DELAY);
+    vSemaphoreDelete(job.done);
+    return job.handle;
+}
+
+BaseType_t panelCore = 0;
+
+namespace detail {
+
+void recreatePanel(bool direct, const esp_lcd_rgb_panel_event_callbacks_t *callbacks, void *ctx) {
+    // Backlight off while switching hides the brief garbage between the two panels.
+    gpio_set_level(LCD_BK, LOW);
+    runPanelJob({false, false, nullptr, nullptr, panelHandle, nullptr}, panelCore);
+    panelCore = direct ? DIRECT_CORE : xPortGetCoreID();
+    panelHandle = runPanelJob({true, direct, callbacks, ctx, nullptr, nullptr}, panelCore);
+    delay(40);  // let at least one full frame scan out
+    gpio_set_level(LCD_BK, HIGH);
+    if (!direct) gfx->rebind(panelHandle);
+}
+
+}  // namespace detail
+
+void init() {
+    gpio_set_direction(LCD_BK, GPIO_MODE_OUTPUT);
+    gpio_set_level(LCD_BK, LOW); // safety: set to low unit init is done 
+
+    panelCore = xPortGetCoreID();
+    panelHandle = runPanelJob({true, false, nullptr, nullptr, nullptr, nullptr}, panelCore);
 
     gpio_set_level(LCD_BK, HIGH);
    
-    GFX *rgb_display = new GFX(panel_handle);
+    // begin() must run on the app task: it registers that task for vsync notifications.
+    GFX *rgb_display = new GFX(panelHandle);
     rgb_display->begin();
 
     gfx = rgb_display;
 }
+
 
 
 

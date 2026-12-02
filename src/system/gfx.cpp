@@ -47,6 +47,12 @@ bool GFX::begin(int32_t speed) {
     return true;
 } 
 
+void GFX::rebind(esp_lcd_panel_handle_t handle) {
+    panel_handle = handle;
+    pending_sync = false;
+    begin();
+}
+
 bool GFX::startFrame(bool block) {
     uint32_t _;
     BaseType_t result = xTaskGenericNotifyWait(MainTaskRenderNotifyIndex, 0, UINT32_MAX, &_, block ? portMAX_DELAY : 0);

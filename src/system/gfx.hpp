@@ -11,6 +11,9 @@ public:
 
     bool begin(int32_t speed = GFX_NOT_DEFINED) override;
 
+    // Attaches to a newly created panel (after display::endDirect()) and re-fetches its framebuffers.
+    void rebind(esp_lcd_panel_handle_t handle);
+
     /**
      * @brief Begins frame drawing
      * @param[in] block if true then will block waiting for vsync
