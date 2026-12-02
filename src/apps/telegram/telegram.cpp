@@ -1,7 +1,9 @@
 #include "telegram.h"
 
+#include "system/chat_view.h"
 #include "system/display.h"
 #include "system/keyboard.h"
+#include "system/text.h"
 #include "system/touch.h"
 #include "system/wifi.h"
 
@@ -28,8 +30,6 @@ constexpr int SETUP_X = 372, SETUP_Y = 8, SETUP_W = 96, SETUP_H = 40;
 constexpr int STATUS_Y = 62;
 constexpr int LIST_TOP = 80, LIST_BOTTOM = 414;
 constexpr int WRITE_X = 12, WRITE_Y = 422, WRITE_W = W - 24, WRITE_H = 50;
-constexpr int BUBBLE_MAX_CHARS = 28;  // text size 2 (12 px per char)
-constexpr int LINE_H = 20, PAD = 8, BUBBLE_GAP = 8;
 constexpr int SCROLL_STEP_MIN = 10;
 
 constexpr uint16_t COL_BG = 0x0841;
@@ -37,7 +37,6 @@ constexpr uint16_t COL_HEADER = 0x1082;
 constexpr uint16_t COL_ACCENT = 0x07FF;
 constexpr uint16_t COL_BTN = 0x18E3;
 constexpr uint16_t COL_MINE = 0x0410;
-constexpr uint16_t COL_THEIRS = 0x2145;
 constexpr uint16_t COL_TEXT = 0xFFFF;
 constexpr uint16_t COL_SUB = 0x7BEF;
 constexpr uint16_t COL_ERR = 0xF800;
@@ -106,48 +105,11 @@ void setStatus(const char *text, bool error = false) {
     setStatusLocked(text, error);
 }
 
-// Converts UTF-8 to the display's ASCII font: Polish letters lose their diacritics, other
-// non-ASCII characters become '?'.
-void toAscii(const char *in, char *out, size_t cap) {
-    static const struct {
-        uint16_t cp;
-        char c;
-    } MAP[] = {
-        {0x0105, 'a'}, {0x0107, 'c'}, {0x0119, 'e'}, {0x0142, 'l'}, {0x0144, 'n'}, {0x00F3, 'o'},
-        {0x015B, 's'}, {0x017A, 'z'}, {0x017C, 'z'}, {0x0104, 'A'}, {0x0106, 'C'}, {0x0118, 'E'},
-        {0x0141, 'L'}, {0x0143, 'N'}, {0x00D3, 'O'}, {0x015A, 'S'}, {0x0179, 'Z'}, {0x017B, 'Z'},
-    };
-    size_t n = 0;
-    const uint8_t *p = (const uint8_t *)in;
-    while (*p && n + 1 < cap) {
-        uint32_t cp;
-        int len;
-        if (*p < 0x80) cp = *p, len = 1;
-        else if ((*p & 0xE0) == 0xC0) cp = *p & 0x1F, len = 2;
-        else if ((*p & 0xF0) == 0xE0) cp = *p & 0x0F, len = 3;
-        else cp = *p & 0x07, len = 4;
-        for (int i = 1; i < len; i++) {
-            if ((p[i] & 0xC0) != 0x80) {
-                len = i;
-                break;
-            }
-            cp = (cp << 6) | (p[i] & 0x3F);
-        }
-        p += len;
-        char c = '?';
-        if (cp == '\n' || cp == '\t') c = ' ';
-        else if (cp >= 0x20 && cp < 0x7F) c = (char)cp;
-        else for (const auto &m : MAP) if (m.cp == cp) c = m.c;
-        out[n++] = c;
-    }
-    out[n] = 0;
-}
-
 void addMessage(MsgState state, const char *from, const char *text) {
     Message m;
     m.state = state;
-    toAscii(from, m.from, sizeof(m.from));
-    toAscii(text, m.text, sizeof(m.text));
+    sys::text::toAscii(from, m.from, sizeof(m.from));
+    sys::text::toAscii(text, m.text, sizeof(m.text));
     m.time = time(nullptr);
     Guard g;
     shared.messages.push_back(m);
@@ -288,7 +250,7 @@ bool poll(const char *token, const char *chatId, bool detect, const char *&error
         if (detect) {
             Guard g;
             strlcpy(shared.detectedChat, chat, sizeof(shared.detectedChat));
-            toAscii(name, shared.detectedName, sizeof(shared.detectedName));
+            sys::text::toAscii(name, shared.detectedName, sizeof(shared.detectedName));
             shared.version++;
         } else if (strcmp(chat, chatId) == 0) {
             const char *text = msg["text"] | (const char *)nullptr;
@@ -367,80 +329,23 @@ void drawButton(int x, int y, int w, int h, const char *label, uint16_t bg = COL
     gfx->print(label);
 }
 
-// Splits `text` into lines of at most BUBBLE_MAX_CHARS, breaking at spaces where possible.
-std::vector<std::pair<int, int>> wrap(const char *text) {
-    std::vector<std::pair<int, int>> lines;
-    const int len = (int)strlen(text);
-    int i = 0;
-    while (i < len) {
-        int n = std::min(BUBBLE_MAX_CHARS, len - i);
-        if (i + n < len) {
-            for (int j = n; j > BUBBLE_MAX_CHARS / 2; j--) {
-                if (text[i + j] == ' ') {
-                    n = j;
-                    break;
-                }
-            }
-        }
-        lines.push_back({i, n});
-        i += n;
-        while (i < len && text[i] == ' ') i++;
-    }
-    if (lines.empty()) lines.push_back({0, 0});
-    return lines;
-}
-
-int bubbleHeight(const Message &m, const std::vector<std::pair<int, int>> &lines) {
-    // Received messages show the sender; own messages show "sending..." / "not sent" until delivered.
-    const bool header = m.state != MsgState::SENT;
-    return PAD * 2 + (int)lines.size() * LINE_H + (header ? 12 : 0);
-}
-
-// Draws messages from the bottom up; `scroll` pixels moves the view toward older messages.
-// Returns the total content height (for clamping the scroll).
+// Draws the history as chat bubbles; returns the content height (for clamping the scroll).
 int drawMessages(const std::vector<Message> &messages, int scroll) {
-    int bottom = LIST_BOTTOM + scroll;
-    int total = 0;
-    for (int i = (int)messages.size() - 1; i >= 0; i--) {
-        const Message &m = messages[i];
-        const auto lines = wrap(m.text);
-        const int h = bubbleHeight(m, lines);
-        total += h + BUBBLE_GAP;
-        const int top = bottom - h;
-        bottom = top - BUBBLE_GAP;
-        if (top > LIST_BOTTOM || top + h < LIST_TOP - 40) continue;
-
-        int widest = 0;
-        for (const auto &l : lines) widest = std::max(widest, l.second);
-        const bool mine = m.state != MsgState::RECEIVED;
-        const int bw = std::max(widest * 12, 80) + PAD * 2;
-        const int bx = mine ? W - 12 - bw : 12;
-        gfx->fillRoundRect(bx, top, bw, h, 10, mine ? COL_MINE : COL_THEIRS);
-
-        int ty = top + PAD;
-        gfx->setTextSize(1);
-        if (m.state == MsgState::RECEIVED) {
-            gfx->setTextColor(COL_ACCENT);
-            gfx->setCursor(bx + PAD, ty);
-            gfx->print(m.from);
-            ty += 12;
-        } else if (m.state != MsgState::SENT) {
-            gfx->setTextColor(m.state == MsgState::FAILED ? COL_ERR : COL_SUB);
-            gfx->setCursor(bx + PAD, ty);
-            gfx->print(m.state == MsgState::FAILED ? "not sent" : "sending...");
-            ty += 12;
-        }
-        gfx->setTextSize(2);
-        gfx->setTextColor(COL_TEXT);
-        for (const auto &l : lines) {
-            gfx->setCursor(bx + PAD, ty);
-            for (int c = 0; c < l.second; c++) gfx->write((uint8_t)m.text[l.first + c]);
-            ty += LINE_H;
-        }
+    std::vector<sys::chat::Bubble> bubbles;
+    bubbles.reserve(messages.size());
+    for (const Message &m : messages) {
+        // Received messages show the sender; own ones show "sending..." / "not sent" until delivered.
+        const char *header = m.state == MsgState::RECEIVED ? m.from
+                           : m.state == MsgState::SENDING  ? "sending..."
+                           : m.state == MsgState::FAILED   ? "not sent"
+                                                           : nullptr;
+        const uint16_t color = m.state == MsgState::RECEIVED ? COL_ACCENT
+                             : m.state == MsgState::FAILED   ? COL_ERR
+                                                             : COL_SUB;
+        bubbles.push_back({m.state != MsgState::RECEIVED, header, color, m.text});
     }
-    return total;
+    return sys::chat::draw(bubbles.data(), bubbles.size(), LIST_TOP, LIST_BOTTOM, scroll);
 }
-
 int draw(int scroll) {
     gfx->fillScreen(COL_BG);
     int total;
